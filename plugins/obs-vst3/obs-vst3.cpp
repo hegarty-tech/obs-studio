@@ -248,11 +248,24 @@ static bool vst3JSONLoad()
 static void getScanResult(obs_source_t *src)
 {
 	char data[64];
-	char scanData[4096];
 	std::string status = "";
 	std::string scanInfo = "";
 	bool scanCompleted = false;
 	bool noVst3 = false;
+
+	// Drain the scanner's stderr while it runs: if it's only read after the scan, a scanner writing more than the
+	// pipe buffer holds blocks forever on that write while we block waiting for its result on stdout.
+	std::thread errReader([&scanInfo]() {
+		char scanData[4096];
+		for (;;) {
+			size_t len = os_process_pipe_read_err(vst3ScanPipe, reinterpret_cast<uint8_t *>(scanData),
+							      sizeof(scanData));
+			if (len == 0) {
+				break;
+			}
+			scanInfo.append(scanData, len);
+		}
+	});
 
 	for (;;) {
 		size_t len = os_process_pipe_read(vst3ScanPipe, reinterpret_cast<uint8_t *>(data), sizeof(data));
@@ -273,6 +286,8 @@ static void getScanResult(obs_source_t *src)
 			break;
 		}
 	}
+
+	errReader.join();
 
 	bool ready = false;
 	if (noVst3) {
@@ -296,14 +311,6 @@ static void getScanResult(obs_source_t *src)
 		}
 	}
 
-	for (;;) {
-		size_t len =
-			os_process_pipe_read_err(vst3ScanPipe, reinterpret_cast<uint8_t *>(scanData), sizeof(scanData));
-		if (len == 0) {
-			break;
-		}
-		scanInfo.append(scanData, len);
-	}
 	blog(LOG_INFO, "%s", scanInfo.c_str());
 
 	os_process_pipe_destroy(vst3ScanPipe);
