@@ -1244,6 +1244,9 @@ private slots:
 	void OpenEditTransform(OBSSceneItem item = nullptr);
 
 public:
+	/* Opens the Filters dialog for `source` and selects `filter` when given. */
+	void OpenSourceFilter(OBSSource source, OBSSource filter = nullptr);
+
 	void ResetAudioDevice(const char *sourceId, const char *deviceId, const char *deviceDesc, int channel);
 
 	QMenu *AddDeinterlacingMenu(QMenu *menu, obs_source_t *source);

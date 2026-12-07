@@ -54,6 +54,8 @@ target_sources(
     components/MenuButton.hpp
     components/MenuCheckBox.cpp
     components/MenuCheckBox.hpp
+    components/MixerInsertSlots.cpp
+    components/MixerInsertSlots.hpp
     components/Multiview.cpp
     components/Multiview.hpp
     components/MuteCheckBox.hpp

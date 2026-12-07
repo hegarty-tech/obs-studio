@@ -115,6 +115,27 @@ void OBSBasic::CreateFiltersWindow(obs_source_t *source)
 	filters->setAttribute(Qt::WA_DeleteOnClose, true);
 }
 
+void OBSBasic::OpenSourceFilter(OBSSource source, OBSSource filter)
+{
+	if (!source) {
+		return;
+	}
+
+	if (!filters || filters->GetSource() != source) {
+		CreateFiltersWindow(source);
+	}
+	if (!filters) {
+		return;
+	}
+
+	if (filter) {
+		filters->SelectFilter(filter);
+	}
+	filters->show();
+	filters->raise();
+	filters->activateWindow();
+}
+
 void OBSBasic::updateCheckFinished()
 {
 	ui->actionCheckForUpdates->setEnabled(true);

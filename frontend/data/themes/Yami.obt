@@ -1933,6 +1933,50 @@ VolumeControl #volLabel {
     padding: 0px var(--padding_large);
 }
 
+/* Mixer insert slots (audio filters shown at the top of the vertical channel strip) */
+.mixer-insert {
+    font-size: var(--font_xsmall);
+    height: 16px;
+    min-height: 16px;
+    max-height: 16px;
+    padding: 0px var(--padding_base);
+    margin: 0px;
+    border: 1px solid var(--primary_light);
+    border-radius: var(--border_radius);
+    background-color: var(--primary);
+    color: var(--text_light);
+    text-align: center;
+}
+
+.mixer-insert:hover {
+    background-color: var(--primary_light);
+}
+
+.mixer-insert:pressed {
+    background-color: var(--primary_dark);
+}
+
+.mixer-insert.mixer-insert-bypassed {
+    border-color: var(--grey3);
+    background-color: var(--grey5);
+    color: var(--text_muted);
+}
+
+.mixer-insert.mixer-insert-bypassed:hover {
+    background-color: var(--grey4);
+}
+
+.mixer-insert.mixer-insert-empty {
+    border-color: var(--grey5);
+    background-color: var(--grey7);
+    color: var(--grey2);
+}
+
+.mixer-insert.mixer-insert-empty:hover {
+    border-color: var(--grey3);
+    background-color: var(--grey6);
+}
+
 VolumeControl.volume-inactive,
 VolumeControl.volume-inactive VolumeMeter {
     background: var(--grey7);

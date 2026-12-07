@@ -113,6 +113,9 @@ public:
 
 	void Init();
 
+	obs_source_t *GetSource() const { return source; }
+	void SelectFilter(obs_source_t *filter);
+
 	inline void UpdateSource(obs_source_t *target)
 	{
 		if (source == target) {

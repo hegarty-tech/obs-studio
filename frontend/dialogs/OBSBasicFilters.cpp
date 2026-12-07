@@ -162,6 +162,20 @@ void OBSBasicFilters::Init()
 	show();
 }
 
+void OBSBasicFilters::SelectFilter(obs_source_t *filter)
+{
+	for (QListWidget *list : {ui->asyncFilters, ui->effectFilters}) {
+		for (int i = 0; i < list->count(); i++) {
+			OBSSource item = list->item(i)->data(Qt::UserRole).value<OBSSource>();
+			if (item == filter) {
+				list->setCurrentRow(i);
+				list->setFocus();
+				return;
+			}
+		}
+	}
+}
+
 inline OBSSource OBSBasicFilters::GetFilter(int row, bool async)
 {
 	if (row == -1) {

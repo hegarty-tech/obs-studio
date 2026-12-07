@@ -10,6 +10,7 @@
 #include <QPushButton>
 #include <QWidget>
 
+class MixerInsertSlots;
 class MuteCheckBox;
 class QBoxLayout;
 class QLabel;
@@ -75,6 +76,7 @@ private:
 	QBoxLayout *mainLayout;
 	QLabel *categoryLabel;
 	VolumeName *nameButton;
+	MixerInsertSlots *insertSlots;
 	QLabel *volumeLabel;
 	VolumeMeter *volumeMeter;
 	VolumeSlider *slider;

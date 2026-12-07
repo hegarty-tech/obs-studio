@@ -1,5 +1,6 @@
 #include "VolumeControl.hpp"
 
+#include <components/MixerInsertSlots.hpp>
 #include <components/MuteCheckBox.hpp>
 #include <components/VolumeMeter.hpp>
 #include <components/VolumeName.hpp>
@@ -67,6 +68,8 @@ VolumeControl::VolumeControl(obs_source_t *source, QWidget *parent, bool vertica
 	nameButton->setMaximumWidth(280);
 	idian::Utils::addClass(nameButton, "text-small");
 	idian::Utils::addClass(nameButton, "mixer-name");
+
+	insertSlots = new MixerInsertSlots(source, this);
 
 	muteButton = new QPushButton(this);
 	muteButton->setCheckable(true);
@@ -301,8 +304,11 @@ void VolumeControl::setLayoutVertical(bool vertical)
 		volLayout->addWidget(volumeLabel);
 		volLayout->addItem(new QSpacerItem(0, 0, QSizePolicy::MinimumExpanding, QSizePolicy::Maximum));
 
+		insertSlots->show();
+
 		newLayout->addItem(categoryLayout);
 		newLayout->addItem(nameLayout);
+		newLayout->addWidget(insertSlots);
 		newLayout->addItem(volLayout);
 		newLayout->addWidget(meterFrame);
 		newLayout->addItem(controlLayout);
@@ -310,13 +316,17 @@ void VolumeControl::setLayoutVertical(bool vertical)
 		newLayout->setStretch(0, 0);
 		newLayout->setStretch(1, 0);
 		newLayout->setStretch(2, 0);
-		newLayout->setStretch(3, 1);
-		newLayout->setStretch(4, 0);
+		newLayout->setStretch(3, 0);
+		newLayout->setStretch(4, 1);
+		newLayout->setStretch(5, 0);
 
 		volumeMeter->setFocusProxy(slider);
 	} else {
 		setMaximumWidth(QWIDGETSIZE_MAX);
 		setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+
+		// Insert slots only fit the vertical channel strip.
+		insertSlots->hide();
 
 		QHBoxLayout *textLayout = new QHBoxLayout;
 		QHBoxLayout *controlLayout = new QHBoxLayout;
