@@ -5,6 +5,10 @@
 
 #include <qt-wrappers.hpp>
 
+#include <QColorDialog>
+#include <QHBoxLayout>
+#include <QLabel>
+
 void OBSBasicSettings::InitAppearancePage()
 {
 	savedTheme = App()->GetTheme();
@@ -22,6 +26,25 @@ void OBSBasicSettings::InitAppearancePage()
 	}
 
 	ui->themeVariant->setPlaceholderText(QTStr("Basic.Settings.Appearance.General.NoVariant"));
+
+	/* Accent color row, below the style selector */
+	auto *accentRow = new QWidget(ui->appearanceGeneral);
+	auto *accentLayout = new QHBoxLayout(accentRow);
+	accentLayout->setContentsMargins(0, 0, 0, 0);
+	accentColorButton = new QPushButton(accentRow);
+	accentColorButton->setObjectName("accentColorButton");
+	accentColorButton->setToolTip(QTStr("Basic.Settings.Appearance.AccentColor.Choose"));
+	accentColorButton->setMinimumWidth(140);
+	accentColorReset = new QPushButton(QTStr("Basic.Settings.Appearance.AccentColor.Reset"), accentRow);
+	accentLayout->addWidget(accentColorButton);
+	accentLayout->addWidget(accentColorReset);
+	accentLayout->addStretch();
+	auto *accentLabel = new QLabel(QTStr("Basic.Settings.Appearance.AccentColor"), ui->appearanceGeneral);
+	accentLabel->setBuddy(accentColorButton);
+	ui->formLayout_37->insertRow(2, accentLabel, accentRow);
+
+	connect(accentColorButton, &QPushButton::clicked, this, &OBSBasicSettings::chooseAccentColor);
+	connect(accentColorReset, &QPushButton::clicked, this, [this]() { setAccentColor(QString()); });
 
 	ui->appearanceFontScale->setDisplayTicks(true);
 
@@ -106,6 +129,12 @@ void OBSBasicSettings::LoadAppearanceSettings(bool reload)
 	ui->appearanceFontScale->setValue(fontScale);
 
 	int densityId = config_get_int(App()->GetUserConfig(), "Appearance", "Density");
+
+	if (!reload) {
+		const char *accent = config_get_string(App()->GetUserConfig(), "Appearance", "AccentColor");
+		accentColor = accent && QColor(accent).isValid() ? QString::fromUtf8(accent) : QString();
+	}
+
 	QAbstractButton *densityButton = ui->appearanceDensityButtonGroup->button(densityId);
 	if (densityButton) {
 		densityButton->setChecked(true);
@@ -128,6 +157,8 @@ void OBSBasicSettings::SaveAppearanceSettings()
 
 	int densityId = ui->appearanceDensityButtonGroup->checkedId();
 	config_set_int(config, "Appearance", "Density", densityId);
+
+	config_set_string(config, "Appearance", "AccentColor", QT_TO_UTF8(accentColor));
 
 	App()->SetTheme(currentTheme->id);
 }
@@ -153,6 +184,59 @@ void OBSBasicSettings::updateAppearanceControls()
 		ui->appearanceOptionsWarning->setVisible(false);
 	}
 	style()->polish(ui->appearanceOptionsWarningLabel);
+	updateAccentColorControls();
+}
+
+void OBSBasicSettings::chooseAccentColor()
+{
+	/* Start from the current accent, or the theme's own highlight color when the theme default is in use. */
+	QColor initial(accentColor);
+	if (!initial.isValid()) {
+		initial = App()->palette().color(QPalette::Highlight);
+	}
+
+	QColor color = QColorDialog::getColor(initial, this, QTStr("Basic.Settings.Appearance.AccentColor.Choose"));
+	if (color.isValid()) {
+		setAccentColor(color.name(QColor::HexRgb));
+	}
+}
+
+void OBSBasicSettings::setAccentColor(const QString &color)
+{
+	if (color == accentColor) {
+		return;
+	}
+
+	accentColor = color;
+	updateAccentColorControls();
+
+	if (!loading) {
+		appearanceChanged = true;
+		EnableApplyButton(true);
+	}
+}
+
+void OBSBasicSettings::updateAccentColorControls()
+{
+	if (!accentColorButton) {
+		return;
+	}
+
+	const QColor color(accentColor);
+	if (!color.isValid()) {
+		accentColorButton->setText(QTStr("Basic.Settings.Appearance.AccentColor.Default"));
+		accentColorButton->setStyleSheet(QString());
+		accentColorReset->setEnabled(false);
+		return;
+	}
+
+	/* Show the color itself, with readable text on top of it. */
+	const QString text = color.lightnessF() > 0.6 ? "#000000" : "#ffffff";
+	accentColorButton->setText(color.name(QColor::HexRgb).toUpper());
+	accentColorButton->setStyleSheet(
+		QString("QPushButton#accentColorButton { background-color: %1; color: %2; border: 1px solid %3; }")
+			.arg(color.name(QColor::HexRgb), text, color.darker(130).name(QColor::HexRgb)));
+	accentColorReset->setEnabled(true);
 }
 
 void OBSBasicSettings::enableAppearanceFontControls(bool enable)

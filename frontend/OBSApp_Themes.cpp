@@ -877,6 +877,24 @@ static double getPaddingForDensityId(int id)
 	return paddingValue;
 }
 
+static void ApplyAccentColor(QHash<QString, OBSThemeVariable> &vars, const QColor &accent)
+{
+	auto setColor = [&vars](const char *name, const QColor &color) {
+		OBSThemeVariable var;
+		var.name = name;
+		var.type = OBSThemeVariable::Color;
+		var.value = color;
+		vars[var.name] = std::move(var);
+	};
+
+	/* Shade steps roughly match Yami's blue1-blue5 scale around --primary. */
+	setColor("primary", accent);
+	setColor("primary_light", accent.lighter(118));
+	setColor("primary_lighter", accent.lighter(140));
+	setColor("primary_dark", accent.darker(122));
+	setColor("primary_darker", accent.darker(155));
+}
+
 OBSTheme *OBSApp::GetTheme(const QString &name)
 {
 	if (!themes.contains(name)) {
@@ -954,6 +972,14 @@ bool OBSApp::SetTheme(const QString &name)
 		}
 
 		contents.emplaceBack(content.constData());
+	}
+
+	/* A user-chosen accent color replaces the theme's primary color family. Applied after every theme file
+	 * so it wins over the base theme and its variants. Themes opt in by using the --primary* variables. */
+	const char *accentSetting = config_get_string(App()->GetUserConfig(), "Appearance", "AccentColor");
+	const QColor accent(QString::fromUtf8(accentSetting ? accentSetting : ""));
+	if (accent.isValid()) {
+		ApplyAccentColor(vars, accent);
 	}
 
 	/* Check if OBS appearance settings are used in the theme */

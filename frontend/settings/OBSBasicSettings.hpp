@@ -85,6 +85,14 @@ private:
 
 	OBSTheme *savedTheme = nullptr;
 
+	/* Accent color override for the theme's --primary colors; empty means theme default. */
+	QString accentColor;
+	QPushButton *accentColorButton = nullptr;
+	QPushButton *accentColorReset = nullptr;
+	void chooseAccentColor();
+	void setAccentColor(const QString &color);
+	void updateAccentColorControls();
+
 	std::vector<FFmpegFormat> formats;
 
 	OBSPropertiesView *streamProperties = nullptr;
