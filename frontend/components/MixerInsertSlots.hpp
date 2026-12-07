@@ -2,7 +2,7 @@
 
 #include <obs.hpp>
 
-#include <QPushButton>
+#include <QAbstractButton>
 #include <QWidget>
 
 #include <set>
@@ -10,24 +10,21 @@
 
 class QVBoxLayout;
 
-/* One insert slot in a mixer channel strip: shows a filter's name, elided to the strip width. */
-class MixerInsertButton : public QPushButton {
+/* One insert slot in a mixer channel strip: shows a filter's name, elided to the strip width.
+ * Deliberately not a QPushButton, so theme rules that size every mixer push button as a small icon
+ * button do not apply; it still paints with the style's push button look and the .mixer-insert rules. */
+class MixerInsertButton : public QAbstractButton {
 	Q_OBJECT
-
-	QString fullText;
 
 public:
 	explicit MixerInsertButton(const QString &text, QWidget *parent = nullptr);
 
-	void setFullText(const QString &text);
+	void addClass(const char *name);
 	QSize sizeHint() const override;
 	QSize minimumSizeHint() const override;
 
 protected:
-	void resizeEvent(QResizeEvent *event) override;
-
-private:
-	void updateElidedText();
+	void paintEvent(QPaintEvent *event) override;
 };
 
 /* DAW-style insert slots for a mixer channel strip: one button per audio filter, in Filters dialog order.

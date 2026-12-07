@@ -111,6 +111,12 @@
     --primary_dark: var(--blue4);
     --primary_darker: var(--blue5);
 
+    --mixer_insert_bg: var(--primary);
+    --mixer_insert_bg_hover: var(--primary_light);
+    --mixer_insert_bg_pressed: var(--primary_dark);
+    --mixer_insert_border: var(--primary_light);
+    --mixer_insert_text: var(--text_light);
+
     --text: var(--white1);
     --text_light: var(--white1);
     --text_muted: var(--white5);
@@ -1933,46 +1939,50 @@ VolumeControl #volLabel {
     padding: 0px var(--padding_large);
 }
 
-/* Mixer insert slots (audio filters shown at the top of the vertical channel strip) */
-.mixer-insert {
+/* Mixer insert slots (audio filters shown at the top of the vertical channel strip).
+ * MixerInsertButton is not a QPushButton, so these rules carry the full button look.
+ * Variants can recolour them with the --mixer_insert_* variables. */
+#stackedMixerArea .mixer-insert {
     font-size: var(--font_xsmall);
     height: 16px;
     min-height: 16px;
     max-height: 16px;
     padding: 0px var(--padding_base);
     margin: 0px;
-    border: 1px solid var(--primary_light);
+    border: 1px solid var(--mixer_insert_border);
     border-radius: var(--border_radius);
-    background-color: var(--primary);
-    color: var(--text_light);
+    background-color: var(--mixer_insert_bg);
+    color: var(--mixer_insert_text);
     text-align: center;
+    icon-size: 0px;
 }
 
-.mixer-insert:hover {
-    background-color: var(--primary_light);
+#stackedMixerArea .mixer-insert:hover {
+    background-color: var(--mixer_insert_bg_hover);
+    border-color: var(--mixer_insert_border);
 }
 
-.mixer-insert:pressed {
-    background-color: var(--primary_dark);
+#stackedMixerArea .mixer-insert:pressed {
+    background-color: var(--mixer_insert_bg_pressed);
 }
 
-.mixer-insert.mixer-insert-bypassed {
+#stackedMixerArea .mixer-insert.mixer-insert-bypassed {
     border-color: var(--grey3);
     background-color: var(--grey5);
     color: var(--text_muted);
 }
 
-.mixer-insert.mixer-insert-bypassed:hover {
+#stackedMixerArea .mixer-insert.mixer-insert-bypassed:hover {
     background-color: var(--grey4);
 }
 
-.mixer-insert.mixer-insert-empty {
+#stackedMixerArea .mixer-insert.mixer-insert-empty {
     border-color: var(--grey5);
     background-color: var(--grey7);
     color: var(--grey2);
 }
 
-.mixer-insert.mixer-insert-empty:hover {
+#stackedMixerArea .mixer-insert.mixer-insert-empty:hover {
     border-color: var(--grey3);
     background-color: var(--grey6);
 }

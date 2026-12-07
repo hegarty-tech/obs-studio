@@ -9,6 +9,7 @@
 #include <QMouseEvent>
 #include <QStyle>
 #include <QStyleOptionButton>
+#include <QStylePainter>
 #include <QVBoxLayout>
 
 #include "moc_MixerInsertSlots.cpp"
@@ -29,16 +30,17 @@ QString filterTypeName(obs_source_t *filter)
 }
 } // namespace
 
-MixerInsertButton::MixerInsertButton(const QString &text, QWidget *parent) : QPushButton(parent), fullText(text)
+MixerInsertButton::MixerInsertButton(const QString &text, QWidget *parent) : QAbstractButton(parent)
 {
+	setText(text);
 	setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-	updateElidedText();
+	setAttribute(Qt::WA_Hover);
+	setFocusPolicy(Qt::TabFocus);
 }
 
-void MixerInsertButton::setFullText(const QString &text)
+void MixerInsertButton::addClass(const char *name)
 {
-	fullText = text;
-	updateElidedText();
+	idian::Utils::addClass(this, name);
 }
 
 QSize MixerInsertButton::sizeHint() const
@@ -52,19 +54,17 @@ QSize MixerInsertButton::minimumSizeHint() const
 	return sizeHint();
 }
 
-void MixerInsertButton::resizeEvent(QResizeEvent *event)
+void MixerInsertButton::paintEvent(QPaintEvent *)
 {
-	QPushButton::resizeEvent(event);
-	updateElidedText();
-}
-
-void MixerInsertButton::updateElidedText()
-{
+	QStylePainter painter(this);
 	QStyleOptionButton option;
-	initStyleOption(&option);
-	QRect content = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
-	int available = std::max(content.width(), 8);
-	setText(fontMetrics().elidedText(fullText, Qt::ElideRight, available));
+	option.initFrom(this);
+	option.features = QStyleOptionButton::None;
+	option.state |= isDown() ? QStyle::State_Sunken : QStyle::State_Raised;
+
+	QRect contents = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
+	option.text = fontMetrics().elidedText(text(), Qt::ElideRight, std::max(contents.width(), 8));
+	painter.drawControl(QStyle::CE_PushButton, option);
 }
 
 MixerInsertSlots::MixerInsertSlots(obs_source_t *source, QWidget *parent)
@@ -124,7 +124,7 @@ void MixerInsertSlots::setPlaceholderCount(int count)
 	}
 	while ((int)placeholders.size() < count) {
 		auto *placeholder = new MixerInsertButton(QString(), this);
-		idian::Utils::addClass(placeholder, "mixer-insert");
+		placeholder->addClass("mixer-insert");
 		QSizePolicy policy = placeholder->sizePolicy();
 		policy.setRetainSizeWhenHidden(true);
 		placeholder->setSizePolicy(policy);
@@ -200,9 +200,9 @@ void MixerInsertSlots::refresh()
 		bool enabled = obs_source_enabled(filter);
 
 		auto *button = new MixerInsertButton(name, this);
-		idian::Utils::addClass(button, "mixer-insert");
+		button->addClass("mixer-insert");
 		if (!enabled) {
-			idian::Utils::addClass(button, "mixer-insert-bypassed");
+			button->addClass("mixer-insert-bypassed");
 		}
 		button->setToolTip(
 			QString("%1 (%2)%3\n%4")
@@ -212,7 +212,7 @@ void MixerInsertSlots::refresh()
 		button->setContextMenuPolicy(Qt::CustomContextMenu);
 
 		OBSWeakSource weakFilter = OBSGetWeakRef(filter);
-		connect(button, &QPushButton::clicked, this, [this, weakFilter]() { slotClicked(weakFilter); });
+		connect(button, &QAbstractButton::clicked, this, [this, weakFilter]() { slotClicked(weakFilter); });
 		connect(button, &QWidget::customContextMenuRequested, this,
 			[this, button, weakFilter](const QPoint &pos) {
 				showSlotMenu(weakFilter, button->mapToGlobal(pos));
@@ -222,11 +222,11 @@ void MixerInsertSlots::refresh()
 	}
 
 	auto *addButton = new MixerInsertButton(QStringLiteral("+"), this);
-	idian::Utils::addClass(addButton, "mixer-insert");
-	idian::Utils::addClass(addButton, "mixer-insert-empty");
+	addButton->addClass("mixer-insert");
+	addButton->addClass("mixer-insert-empty");
 	addButton->setToolTip(QTStr("Basic.AudioMixer.Inserts.Add"));
 	addButton->setAccessibleName(QTStr("Basic.AudioMixer.Inserts.Add"));
-	connect(addButton, &QPushButton::clicked, this, [this]() {
+	connect(addButton, &QAbstractButton::clicked, this, [this]() {
 		if (OBSSource source = OBSGetStrongRef(weakSource)) {
 			OBSBasic::Get()->OpenSourceFilter(source);
 		}
