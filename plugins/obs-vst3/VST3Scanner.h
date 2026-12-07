@@ -19,6 +19,8 @@
 
 #include <public.sdk/source/vst/moduleinfo/moduleinfo.h>
 
+#include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -51,6 +53,12 @@ public:
 	bool moduleHasMultipleClasses(const std::string &bundlePath) const;
 	bool hasVST3();
 	bool addModuleClasses(const std::string &bundlePath);
+	// Reads the classes of a module that has to be loaded from its binary. Goes through moduleLoader when set
+	// (the scanner uses this to load each binary in a separate process), otherwise loads it in this process.
+	bool loadModuleClasses(const std::string &bundlePath);
+	std::function<bool(VST3Scanner &, const std::string &)> moduleLoader;
+	// When true, modules loaded by addModuleClasses are kept loaded until this scanner is destroyed.
+	bool retainModules = false;
 	bool scanForVST3Plugins();
 	std::vector<VST3ClassInfo> pluginList;
 	void sort();
@@ -58,6 +66,7 @@ public:
 	void updateModulesList(std::unordered_map<std::string, ModuleCache> &modules);
 
 private:
+	std::vector<std::shared_ptr<void>> retainedModules;
 	std::unordered_set<std::string> getVST3Paths();
 	bool tryReadModuleInfo(const std::string &bundlePath);
 	bool loadFromModuleInfo(const Steinberg::ModuleInfo &info, const std::string &bundlePath);

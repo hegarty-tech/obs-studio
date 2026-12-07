@@ -184,7 +184,7 @@ bool VST3Scanner::scanForVST3Plugins()
 
 	for (const auto &bundlePath : paths) {
 		if (!tryReadModuleInfo(bundlePath)) {
-			addModuleClasses(bundlePath);
+			loadModuleClasses(bundlePath);
 		}
 	}
 	sort();
@@ -206,7 +206,7 @@ void VST3Scanner::updateModulesList(std::unordered_map<std::string, ModuleCache>
 	for (const auto &path : fsPaths) {
 		if (!modules.count(path)) {
 			if (!tryReadModuleInfo(path)) {
-				addModuleClasses(path);
+				loadModuleClasses(path);
 			}
 		}
 	}
@@ -255,7 +255,7 @@ bool VST3Scanner::tryReadModuleInfo(const std::string &bundlePath)
 	bool discardable = parsed.value().factoryInfo.flags & Steinberg::PFactoryInfo::kClassesDiscardable;
 
 	if (discardable) {
-		return addModuleClasses(bundlePath);
+		return loadModuleClasses(bundlePath);
 	}
 
 	return loadFromModuleInfo(*parsed, bundleRoot.u8string());
@@ -287,6 +287,15 @@ bool VST3Scanner::loadFromModuleInfo(const Steinberg::ModuleInfo &info, const st
 	return added > 0;
 }
 
+bool VST3Scanner::loadModuleClasses(const std::string &bundlePath)
+{
+	if (moduleLoader) {
+		return moduleLoader(*this, bundlePath);
+	}
+
+	return addModuleClasses(bundlePath);
+}
+
 bool VST3Scanner::addModuleClasses(const std::string &bundlePath)
 {
 	std::string error;
@@ -298,6 +307,10 @@ bool VST3Scanner::addModuleClasses(const std::string &bundlePath)
 		// uncomment for debugging
 		//blog(LOG_ERROR, "[VST3 Scanner] Module failed to load with error %s", error.c_str());
 		return false;
+	}
+
+	if (retainModules) {
+		retainedModules.push_back(module);
 	}
 
 	VST3::Hosting::PluginFactory factory = module->getFactory();

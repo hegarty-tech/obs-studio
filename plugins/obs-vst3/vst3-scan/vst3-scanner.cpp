@@ -18,11 +18,14 @@
 #include <VST3Scanner.h>
 
 #include <obs-module.h>
+#include <util/bmem.h>
+#include <util/pipe.h>
 #include <util/platform.h>
 
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <filesystem>
 #include <string>
@@ -32,10 +35,173 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#define VST3_SCANNER "obs-vst3-scanner.exe"
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#define VST3_SCANNER "obs-vst3-scanner"
 #endif
 
 VST3Scanner *list;
 std::string vst3ConfigPath = "";
+
+#define PROBE_ARG "--probe"
+
+// Points fd at the null device, so that whatever plugin code writes there never reaches the pipes our parent reads.
+// Returns a duplicate of the original descriptor, or -1.
+static int silenceFd(int fd)
+{
+#ifdef _WIN32
+	int saved = _dup(fd);
+	int nullFd = _open("NUL", _O_WRONLY);
+	if (nullFd != -1) {
+		_dup2(nullFd, fd);
+		_close(nullFd);
+	}
+#else
+	int saved = dup(fd);
+	int nullFd = open("/dev/null", O_WRONLY);
+	if (nullFd != -1) {
+		dup2(nullFd, fd);
+		close(nullFd);
+	}
+#endif
+	return saved;
+}
+
+static void closeFd(int fd)
+{
+#ifdef _WIN32
+	_close(fd);
+#else
+	close(fd);
+#endif
+}
+
+static void writeAll(int fd, const char *data, size_t len)
+{
+	while (len > 0) {
+#ifdef _WIN32
+		int written = _write(fd, data, static_cast<unsigned int>(len));
+#else
+		ssize_t written = write(fd, data, len);
+#endif
+		if (written <= 0) {
+			return;
+		}
+		data += written;
+		len -= static_cast<size_t>(written);
+	}
+}
+
+/* Probe mode: load a single module from its binary and print its classes as JSON on stdout.
+ * Each binary is loaded in its own process, so a plugin that crashes or misbehaves while being loaded
+ * only loses its own entry instead of ending the whole scan. */
+static int probeModule(const char *bundlePath)
+{
+	int out = silenceFd(1);
+	int err = silenceFd(2);
+	if (err != -1) {
+		closeFd(err);
+	}
+	if (out == -1) {
+		return EXIT_FAILURE;
+	}
+
+	VST3Scanner scanner;
+	// Never unload the module: some plugins (e.g. Native Instruments) keep threads running that crash once the
+	// module exit has torn down their state. The process ends right after the result is written.
+	scanner.retainModules = true;
+	try {
+		scanner.addModuleClasses(bundlePath);
+	} catch (...) {
+		scanner.pluginList.clear();
+	}
+
+	obs_data_t *root = obs_data_create();
+	obs_data_array_t *arr = obs_data_array_create();
+	for (const auto &p : scanner.pluginList) {
+		obs_data_t *obj = obs_data_create();
+		obs_data_set_string(obj, "name", p.name.c_str());
+		obs_data_set_string(obj, "id", p.id.c_str());
+		obs_data_set_bool(obj, "discardable", p.discardable);
+		obs_data_set_bool(obj, "isFX", p.isFX);
+		obs_data_array_push_back(arr, obj);
+		obs_data_release(obj);
+	}
+	obs_data_set_array(root, "classes", arr);
+	obs_data_array_release(arr);
+
+	const char *json = obs_data_get_json(root);
+	writeAll(out, json, strlen(json));
+	writeAll(out, "\n", 1);
+
+	// Skip static destructors and module unloading, see above.
+	std::_Exit(EXIT_SUCCESS);
+}
+
+static bool loadModuleOutOfProcess(VST3Scanner &scanner, const std::string &bundlePath)
+{
+	char *exe = os_get_executable_path_ptr(VST3_SCANNER);
+	if (!exe) {
+		return scanner.addModuleClasses(bundlePath);
+	}
+	os_process_args_t *args = os_process_args_create(exe);
+	bfree(exe);
+	os_process_args_add_arg(args, PROBE_ARG);
+	os_process_args_add_arg(args, bundlePath.c_str());
+
+	os_process_pipe_t *pipe = os_process_pipe_create2(args, "r");
+	os_process_args_destroy(args);
+	if (!pipe) {
+		fprintf(stderr, "[VST3 Scanner] Could not start a process to scan %s\n", bundlePath.c_str());
+		return false;
+	}
+
+	std::string output;
+	char buf[4096];
+	size_t len;
+	while ((len = os_process_pipe_read(pipe, reinterpret_cast<uint8_t *>(buf), sizeof(buf))) > 0) {
+		output.append(buf, len);
+	}
+	os_process_pipe_destroy(pipe);
+
+	obs_data_t *root = output.empty() ? nullptr : obs_data_create_from_json(output.c_str());
+	if (!root) {
+		fprintf(stderr, "[VST3 Scanner] Skipped %s: the plugin crashed while being scanned\n",
+			bundlePath.c_str());
+		return false;
+	}
+
+	const std::string pluginName = std::filesystem::u8path(bundlePath).stem().u8string();
+	size_t added = 0;
+	obs_data_array_t *arr = obs_data_get_array(root, "classes");
+	size_t count = obs_data_array_count(arr);
+	for (size_t i = 0; i < count; ++i) {
+		obs_data_t *obj = obs_data_array_item(arr, i);
+		VST3ClassInfo entry;
+		entry.name = obs_data_get_string(obj, "name");
+		entry.id = obs_data_get_string(obj, "id");
+		entry.path = bundlePath;
+		entry.pluginName = pluginName;
+		entry.discardable = obs_data_get_bool(obj, "discardable");
+		entry.isFX = obs_data_get_bool(obj, "isFX");
+		obs_data_release(obj);
+
+		if (entry.id.empty()) {
+			continue;
+		}
+		scanner.pluginList.push_back(std::move(entry));
+		++scanner.classCount[bundlePath];
+		++added;
+	}
+	obs_data_array_release(arr);
+	obs_data_release(root);
+
+	return added > 0;
+}
 
 static bool vst3CacheSave()
 {
@@ -138,7 +304,7 @@ static bool vst3CacheLoad()
 	for (auto &[modulePath, m] : modules) {
 		// if a module has the flag kClassesDiscardable, the SDK compels us to do a full load from binary, duh ...
 		if (m.discardable) {
-			list->addModuleClasses(modulePath);
+			list->loadModuleClasses(modulePath);
 		} else {
 			for (auto &classInfo : m.classes) {
 				list->pluginList.push_back(classInfo);
@@ -192,6 +358,7 @@ static bool scanVst3List()
 bool retrieveVst3List()
 {
 	list = new VST3Scanner();
+	list->moduleLoader = loadModuleOutOfProcess;
 	if (!list->hasVST3()) {
 		blog(LOG_ERROR, "[VST3 Scanner] No VST3 were found\n");
 		fprintf(stdout, "NO_VST3\n");
@@ -228,6 +395,10 @@ int main(int argc, char *argv[])
 	}
 #endif
 	setvbuf(stderr, NULL, _IONBF, 0);
+
+	if (argc >= 3 && argv[1] && argv[2] && strcmp(argv[1], PROBE_ARG) == 0) {
+		return probeModule(argv[2]);
+	}
 
 	if (argc < 2 || !argv[1]) {
 		fprintf(stderr, "Usage: %s <vst3list.json>\n", argv[0]);
