@@ -93,6 +93,19 @@ static std::vector<AUComponentInfo> installedEffects()
                 if (type == kAudioUnitType_MusicEffect) {
                     display += " (MIDI)";
                 }
+                // Category tags (Delay, Reverb, EQ...) when the unit declares any, so they can be searched for.
+                // Generic tags that every effect would match are left out.
+                std::string tags;
+                for (NSString *tag in component.allTagNames) {
+                    if (tag.length == 0 || [tag hasPrefix:@"_"] ||
+                        [@[@"Effect", @"Effects", @"Music Effect", @"ARA"] containsObject:tag]) {
+                        continue;
+                    }
+                    tags += (tags.empty() ? "" : ", ") + std::string(tag.UTF8String ?: "");
+                }
+                if (!tags.empty()) {
+                    display += " [" + tags + "]";
+                }
                 result.push_back({componentId(desc), display});
             }
         }

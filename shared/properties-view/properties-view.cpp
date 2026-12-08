@@ -9,6 +9,12 @@
 #include <QSlider>
 #include <QDoubleSpinBox>
 #include <QComboBox>
+#include <QAbstractItemView>
+#include <QAbstractProxyModel>
+#include <QCompleter>
+#include <QKeyEvent>
+#include <QSortFilterProxyModel>
+#include <QTimer>
 #include <QListWidget>
 #include <QPushButton>
 #include <QRadioButton>
@@ -626,6 +632,186 @@ static QVariant from_obs_data_autoselect(obs_data_t *data, const char *name, obs
 	PRAGMA_WARN_POP
 }
 
+/* Long lists (e.g. hundreds of installed audio plug-ins) become searchable: typing any words narrows the list to
+ * entries containing all of them, in any order, so "harrison bus" finds "Harrison Audio: Harrison 32 Bus". The
+ * stored value is still the selected entry's data, never the typed text. */
+static constexpr int searchableListThreshold = 25;
+
+namespace {
+class ListSearchProxy : public QSortFilterProxyModel {
+	QStringList terms;
+
+public:
+	using QSortFilterProxyModel::QSortFilterProxyModel;
+
+	void setSearchText(const QString &text)
+	{
+		beginFilterChange();
+		terms = text.split(' ', Qt::SkipEmptyParts);
+		endFilterChange(QSortFilterProxyModel::Direction::Rows);
+	}
+
+protected:
+	bool filterAcceptsRow(int row, const QModelIndex &parent) const override
+	{
+		const QModelIndex index = sourceModel()->index(row, 0, parent);
+		if (!(sourceModel()->flags(index) & Qt::ItemIsEnabled)) {
+			return false;
+		}
+
+		const QString text = index.data(Qt::DisplayRole).toString();
+		for (const QString &term : terms) {
+			if (!text.contains(term, Qt::CaseInsensitive)) {
+				return false;
+			}
+		}
+		return true;
+	}
+};
+
+/* Search state for a searchable combo. While not searching, the field shows the current choice; the first click,
+ * focus or keypress empties it (the current choice stays visible as the placeholder) so typing starts a fresh search.
+ * Leaving the field or picking an entry shows the current choice again. Focus moving to and from the results popup
+ * is ignored. */
+class ComboSearch : public QObject {
+	QComboBox *combo;
+	ListSearchProxy *proxy;
+	bool searching = false;
+
+	void begin(QLineEdit *edit)
+	{
+		if (searching) {
+			return;
+		}
+		searching = true;
+		const QString current = combo->itemText(combo->currentIndex());
+		edit->setPlaceholderText(current.isEmpty() ? QObject::tr("Basic.PropertiesWindow.SearchList") : current);
+		edit->clear();
+	}
+
+public:
+	ComboSearch(QComboBox *combo_, ListSearchProxy *proxy_) : QObject(combo_), combo(combo_), proxy(proxy_) {}
+
+	/* Selects the first entry matching the current search, if searching and anything matches. Must be the last thing
+	 * a caller does with the combo: changing the selection can rebuild the properties view and delete it. */
+	bool pickFirstMatch()
+	{
+		if (!searching || proxy->rowCount() == 0) {
+			return false;
+		}
+		const int row = proxy->mapToSource(proxy->index(0, 0)).row();
+		restore();
+		combo->setCurrentIndex(row);
+		return true;
+	}
+
+	void restore()
+	{
+		searching = false;
+		proxy->setSearchText(QString());
+		combo->lineEdit()->setText(combo->itemText(combo->currentIndex()));
+	}
+
+protected:
+	bool eventFilter(QObject *watched, QEvent *event) override
+	{
+		if (watched != combo->lineEdit()) {
+			/* Results popup: it receives the keys while open. Return without arrowing to an entry picks the
+			 * first match; with an entry highlighted the completer handles Return itself. */
+			auto *popup = qobject_cast<QAbstractItemView *>(watched);
+			if (popup && event->type() == QEvent::KeyPress) {
+				auto *key = static_cast<QKeyEvent *>(event);
+				if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) &&
+				    !popup->currentIndex().isValid() && searching && proxy->rowCount() > 0) {
+					/* Hide first: picking can rebuild the properties view, deleting this popup. */
+					popup->hide();
+					pickFirstMatch();
+					return true;
+				}
+			}
+			return QObject::eventFilter(watched, event);
+		}
+
+		QLineEdit *edit = static_cast<QLineEdit *>(watched);
+		switch (event->type()) {
+		case QEvent::MouseButtonPress:
+			begin(edit);
+			break;
+		case QEvent::KeyPress: {
+			auto *key = static_cast<QKeyEvent *>(event);
+			if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) && pickFirstMatch()) {
+				return true;
+			}
+			if (!key->text().trimmed().isEmpty()) {
+				begin(edit);
+			}
+			break;
+		}
+		case QEvent::FocusIn:
+			if (static_cast<QFocusEvent *>(event)->reason() != Qt::PopupFocusReason) {
+				begin(edit);
+			}
+			break;
+		case QEvent::FocusOut:
+			if (static_cast<QFocusEvent *>(event)->reason() != Qt::PopupFocusReason) {
+				QTimer::singleShot(0, this, [this]() { restore(); });
+			}
+			break;
+		default:
+			break;
+		}
+		return QObject::eventFilter(watched, event);
+	}
+};
+} // namespace
+
+static void MakeComboSearchable(QComboBox *combo)
+{
+	combo->setEditable(true);
+	combo->setInsertPolicy(QComboBox::NoInsert);
+
+	QLineEdit *edit = combo->lineEdit();
+	edit->setPlaceholderText(QObject::tr("Basic.PropertiesWindow.SearchList"));
+
+	auto *proxy = new ListSearchProxy(combo);
+	proxy->setSourceModel(combo->model());
+
+	auto *completer = new QCompleter(proxy, combo);
+	completer->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+	completer->setCaseSensitivity(Qt::CaseInsensitive);
+	completer->setMaxVisibleItems(20);
+	combo->setCompleter(completer);
+
+	auto *search = new ComboSearch(combo, proxy);
+	edit->installEventFilter(search);
+	completer->popup()->installEventFilter(search);
+	auto restoreText = [search]() { search->restore(); };
+
+	QObject::connect(edit, &QLineEdit::textEdited, combo, [completer, proxy](const QString &text) {
+		proxy->setSearchText(text);
+		if (proxy->rowCount() == 0) {
+			completer->popup()->hide();
+			return;
+		}
+		completer->complete();
+	});
+
+	QObject::connect(completer, qOverload<const QModelIndex &>(&QCompleter::activated), combo,
+			 [combo, completer, proxy, restoreText](const QModelIndex &index) {
+				 auto *completion = static_cast<QAbstractProxyModel *>(completer->completionModel());
+				 const QModelIndex source = proxy->mapToSource(completion->mapToSource(index));
+				 if (source.isValid()) {
+					 combo->setCurrentIndex(source.row());
+				 }
+				 /* Deferred: the completer writes the activated text into the field after this. */
+				 QTimer::singleShot(0, combo, restoreText);
+			 });
+
+	/* Leaving the field without picking anything puts back the current entry. */
+	QObject::connect(edit, &QLineEdit::editingFinished, combo,
+			 [combo, restoreText]() { QTimer::singleShot(0, combo, restoreText); });
+}
+
 QWidget *OBSPropertiesView::AddList(obs_property_t *prop, bool &warning)
 {
 	const char *name = obs_property_name(prop);
@@ -668,6 +854,8 @@ QWidget *OBSPropertiesView::AddList(obs_property_t *prop, bool &warning)
 	}
 
 	combo->setMaxVisibleItems(40);
+
+	const bool searchable = type == OBS_COMBO_TYPE_LIST && combo->count() >= searchableListThreshold;
 	combo->setToolTip(QT_UTF8(obs_property_long_description(prop)));
 
 	if (format == OBS_COMBO_FORMAT_STRING && type == OBS_COMBO_TYPE_EDITABLE) {
@@ -701,6 +889,13 @@ QWidget *OBSPropertiesView::AddList(obs_property_t *prop, bool &warning)
 
 	QAbstractItemModel *model = combo->model();
 	warning = idx != -1 && model->flags(model->index(idx, 0)) == Qt::NoItemFlags;
+
+	if (searchable) {
+		MakeComboSearchable(combo);
+		if (idx != -1) {
+			combo->lineEdit()->setText(combo->itemText(idx));
+		}
+	}
 
 	WidgetInfo *info = new WidgetInfo(this, prop, combo);
 	connect(combo, &QComboBox::currentIndexChanged, info, &WidgetInfo::ControlChanged);
