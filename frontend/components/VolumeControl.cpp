@@ -382,6 +382,10 @@ void VolumeControl::setLayoutVertical(bool vertical)
 		newLayout->setStretch(0, 3);
 		newLayout->setStretch(1, 6);
 
+		/* Keep the (hidden) insert slots in the new layout: anything left in the old one is deleted with it below,
+		 * and switching back to vertical would then use a deleted widget. */
+		newLayout->addWidget(insertSlots);
+
 		volumeMeter->setFocusProxy(slider);
 	}
 
