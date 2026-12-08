@@ -282,6 +282,52 @@ static void virtualcam_output_destroy(void *data)
     bfree(vcam);
 }
 
+/* The OBS Virtual Camera device published by the camera extension, or 0 if the extension isn't running. */
+static CMIODeviceID find_virtualcam_device()
+{
+    UInt32 size;
+    UInt32 used;
+
+    CMIOObjectPropertyAddress address {.mSelector = kCMIOHardwarePropertyDevices,
+                                       .mScope = kCMIOObjectPropertyScopeGlobal,
+                                       .mElement = kCMIOObjectPropertyElementMain};
+    CMIOObjectGetPropertyDataSize(kCMIOObjectSystemObject, &address, 0, NULL, &size);
+    NSMutableData *cmioDevices = [NSMutableData dataWithLength:size];
+    void *device_data = [cmioDevices mutableBytes];
+    CMIOObjectGetPropertyData(kCMIOObjectSystemObject, &address, 0, NULL, size, &used, device_data);
+
+    CMIODeviceID found = 0;
+    NSString *OBSVirtualCamUUIDString = [[NSBundle bundleWithIdentifier:@"com.obsproject.mac-virtualcam"]
+        objectForInfoDictionaryKey:@"OBSCameraDeviceUUID"];
+    CFUUIDRef OBSVirtualCamUUID =
+        CFUUIDCreateFromString(kCFAllocatorDefault, (CFStringRef) OBSVirtualCamUUIDString);
+
+    size_t num_elements = size / sizeof(CMIOObjectID);
+    for (size_t i = 0; i < num_elements; i++) {
+        CMIOObjectID cmioDevice;
+        [cmioDevices getBytes:&cmioDevice range:NSMakeRange(i * sizeof(CMIOObjectID), sizeof(CMIOObjectID))];
+
+        address.mSelector = kCMIODevicePropertyDeviceUID;
+        UInt32 device_name_size;
+        CMIOObjectGetPropertyDataSize(cmioDevice, &address, 0, NULL, &device_name_size);
+        CFStringRef uid;
+        CMIOObjectGetPropertyData(cmioDevice, &address, 0, NULL, device_name_size, &used, &uid);
+        CFUUIDRef deviceUUID = CFUUIDCreateFromString(kCFAllocatorDefault, uid);
+
+        if (CFEqual(OBSVirtualCamUUID, deviceUUID)) {
+            found = cmioDevice;
+            CFRelease(uid);
+            CFRelease(deviceUUID);
+            break;
+        } else {
+            CFRelease(uid);
+            CFRelease(deviceUUID);
+        }
+    }
+    CFRelease(OBSVirtualCamUUID);
+    return found;
+}
+
 static bool virtualcam_output_start(void *data)
 {
     struct virtualcam_data *vcam = (struct virtualcam_data *) data;
@@ -298,7 +344,12 @@ static bool virtualcam_output_start(void *data)
 
         SystemExtensionActivationDelegate *delegate = vcam->extensionDelegate;
 
-        if (!delegate.installed) {
+        /* A build that can't install the extension itself (e.g. signed without the system extension entitlement)
+         * can still feed one that is already installed and running, such as the official OBS app's: it publishes
+         * the same device. */
+        if (!delegate.installed && find_virtualcam_device() != 0) {
+            blog(LOG_INFO, "Using the OBS Virtual Camera extension that is already installed");
+        } else if (!delegate.installed) {
             if (delegate.lastErrorMessage) {
                 obs_output_set_last_error(
                     vcam->output,
@@ -372,44 +423,11 @@ static bool virtualcam_output_start(void *data)
     if (cmio_extension_supported()) {
         UInt32 size;
         UInt32 used;
-
-        CMIOObjectPropertyAddress address {.mSelector = kCMIOHardwarePropertyDevices,
+        CMIOObjectPropertyAddress address {.mSelector = kCMIODevicePropertyStreams,
                                            .mScope = kCMIOObjectPropertyScopeGlobal,
                                            .mElement = kCMIOObjectPropertyElementMain};
-        CMIOObjectGetPropertyDataSize(kCMIOObjectSystemObject, &address, 0, NULL, &size);
-        NSMutableData *cmioDevices = [NSMutableData dataWithLength:size];
-        void *device_data = [cmioDevices mutableBytes];
-        CMIOObjectGetPropertyData(kCMIOObjectSystemObject, &address, 0, NULL, size, &used, device_data);
 
-        vcam->deviceID = 0;
-        NSString *OBSVirtualCamUUIDString = [[NSBundle bundleWithIdentifier:@"com.obsproject.mac-virtualcam"]
-            objectForInfoDictionaryKey:@"OBSCameraDeviceUUID"];
-        CFUUIDRef OBSVirtualCamUUID =
-            CFUUIDCreateFromString(kCFAllocatorDefault, (CFStringRef) OBSVirtualCamUUIDString);
-
-        size_t num_elements = size / sizeof(CMIOObjectID);
-        for (size_t i = 0; i < num_elements; i++) {
-            CMIOObjectID cmioDevice;
-            [cmioDevices getBytes:&cmioDevice range:NSMakeRange(i * sizeof(CMIOObjectID), sizeof(CMIOObjectID))];
-
-            address.mSelector = kCMIODevicePropertyDeviceUID;
-            UInt32 device_name_size;
-            CMIOObjectGetPropertyDataSize(cmioDevice, &address, 0, NULL, &device_name_size);
-            CFStringRef uid;
-            CMIOObjectGetPropertyData(cmioDevice, &address, 0, NULL, device_name_size, &used, &uid);
-            CFUUIDRef deviceUUID = CFUUIDCreateFromString(kCFAllocatorDefault, uid);
-
-            if (CFEqual(OBSVirtualCamUUID, deviceUUID)) {
-                vcam->deviceID = cmioDevice;
-                CFRelease(uid);
-                CFRelease(deviceUUID);
-                break;
-            } else {
-                CFRelease(uid);
-                CFRelease(deviceUUID);
-            }
-        }
-        CFRelease(OBSVirtualCamUUID);
+        vcam->deviceID = find_virtualcam_device();
 
         if (!vcam->deviceID) {
             obs_output_set_last_error(vcam->output, obs_module_text("Error.SystemExtension.CameraUnavailable"));
