@@ -116,7 +116,6 @@ class AUPlugin : public std::enable_shared_from_this<AUPlugin>
     bool sidechainEnabled = false;
     bool outOfProcess = true;
     bool v3 = false;
-    bool customView = true;
 
     static constexpr uint32_t kMaxFrames = 4096;
 

@@ -96,17 +96,6 @@ void AUPlugin::setLogFunction(LogFunction fn)
     gLog = fn;
 }
 
-static bool componentHasCustomView(const AudioComponentDescription &desc)
-{
-    AudioComponentDescription search = desc;
-    search.componentFlags = 0;
-    search.componentFlagsMask = 0;
-    NSArray<AVAudioUnitComponent *> *found =
-        [[AVAudioUnitComponentManager sharedAudioUnitComponentManager] componentsMatchingDescription:search];
-    // Assume a custom view when unsure: requestViewController falls back to the generic editor anyway.
-    return found.count == 0 || found.firstObject.hasCustomView;
-}
-
 static bool isV3Component(const AudioComponentDescription &desc)
 {
     AudioComponentDescription search = desc;
@@ -171,7 +160,6 @@ void AUPlugin::create(const Config &config, CreateCallback done)
         plugin->unit = unit;
         plugin->outOfProcess = outOfProcess && !unit.isLoadedInProcess;
         plugin->v3 = isV3Component(cfg.desc);
-        plugin->customView = componentHasCustomView(cfg.desc);
 
         std::string prepareError;
         if (!plugin->prepare(cfg, prepareError)) {
@@ -588,6 +576,13 @@ void AUPlugin::showEditor(const std::string &title)
             self->editorRequested = false;
 
             NSViewController *controller = viewController;
+            /* A unit without its own interface comes back as nothing or, out of process, as an empty 1x1 remote
+             * controller. Units with one report their real size here. The component's hasCustomView metadata is not
+             * used: some units (e.g. Harrison 32 Bus) say they have no view but provide one at runtime. */
+            if (controller && controller.preferredContentSize.width <= 1 && controller.preferredContentSize.height <= 1 &&
+                controller.view.frame.size.width <= 1 && controller.view.frame.size.height <= 1) {
+                controller = nil;
+            }
             if (!controller) {
                 AUGenericViewController *generic = [[AUGenericViewController alloc] init];
                 generic.auAudioUnit = au;
@@ -643,13 +638,7 @@ void AUPlugin::showEditor(const std::string &title)
         });
     };
 
-    // Without a custom view the system hands back an empty 1x1 remote controller for out-of-process AUv2 units,
-    // so go straight to the generic parameter editor.
-    if (customView) {
-        [au requestViewControllerWithCompletionHandler:present];
-    } else {
-        present(nil);
-    }
+    [au requestViewControllerWithCompletionHandler:present];
 }
 
 void AUPlugin::hideEditor()
